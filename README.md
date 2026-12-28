@@ -1,10 +1,13 @@
 # SIO - Switch It Off
 
-SIO is a small, lightweight security guard written in Rust. It watches network
-connections for unknown or suspicious access to your personal data and reacts in
-tiers: it disconnects a single risky connection, or, for a serious threat, it
-cuts the internet, blocks the attacker's IP, and shows a full-screen warning
-listing the files that were touched, copied, seen, or modified.
+SIO is a lightweight security guard written in Rust. It runs in the system tray
+and watches network connections for unknown or suspicious access to your personal
+data. It reacts in tiers: it disconnects a single risky connection, or, for a
+serious threat, it cuts the internet, blocks the attacker's IP, and shows a
+full-screen warning in the style of the Windows security screen listing the files
+that were touched, copied, seen, or modified.
+
+The dashboard uses a dark, green-accented style (like Salad).
 
 ## How it works
 
@@ -37,14 +40,17 @@ The binary is at `target/release/sio` (or `sio.exe` on Windows).
 
 ## Usage
 
+Run the app (GUI + system tray):
+
 ```sh
-sio status                 # show protected paths and config
-sio scan                   # one-shot scan and respond
-sio run                    # run the guard daemon (polls every 3s)
-sio simulate low           # simulate a low-level threat
-sio simulate high          # simulate a high-level threat
-sio restore                # restore internet (remove the cut rule)
+cargo run --release
 ```
+
+The tray icon (bottom-right, in the overflow/arrow-up area) opens the dashboard.
+Use the main toggle to enable/disable the guard. The "Traps" tab lists blocked
+connections; "Settings" shows protected paths and allow-listed IPs. The
+dashboard buttons let you scan now, restore internet, and simulate low/high
+threats.
 
 Run as administrator/root for firewall actions to take effect.
 
