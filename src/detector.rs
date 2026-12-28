@@ -8,6 +8,7 @@ pub enum Level {
 }
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct Threat {
     pub level: Level,
     pub remote_ip: String,

@@ -1,6 +1,7 @@
 use std::process::Command;
 
 #[derive(Debug, Clone)]
+#[allow(dead_code)]
 pub struct Connection {
     pub proto: String,
     pub local: String,

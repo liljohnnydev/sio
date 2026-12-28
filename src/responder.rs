@@ -59,6 +59,7 @@ pub fn restore_internet() -> Result<(), String> {
     }
 }
 
+#[allow(dead_code)]
 pub fn unblock_ip(ip: &str) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
