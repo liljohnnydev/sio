@@ -1,4 +1,5 @@
-mod alert;
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod config;
 mod detector;
 mod files;
@@ -22,6 +23,8 @@ use wry::WebViewBuilder;
 enum UserEvent {
     ShowMain,
     HideMain,
+    ShowMini,
+    HideMini,
     Quit,
     Threat { ip: String, level: String, files: Vec<String> },
     UpdateUi,
@@ -74,8 +77,8 @@ fn state_json(st: &AppState) -> String {
     .to_string()
 }
 
-fn main_html() -> &'static str {
-    r#"<!DOCTYPE html>
+fn main_html() -> String {
+    let base = r#"<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -147,8 +150,7 @@ fn main_html() -> &'static str {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn" onclick="post('scan_now')">Scan now</button>
           <button class="btn secondary" onclick="post('restore_internet')">Restore internet</button>
-          <button class="btn secondary" onclick="post('simulate_low')">Simulate low</button>
-          <button class="btn secondary" onclick="post('simulate_high')">Simulate high</button>
+          @@SIM@@
         </div>
       </div>
       <div class="card">
@@ -215,7 +217,13 @@ fn main_html() -> &'static str {
   setInterval(()=>post('get_state'), 2000);
 </script>
 </body>
-</html>"#
+</html>"#;
+    let sim = if cfg!(debug_assertions) {
+        "<button class=\"btn secondary\" onclick=\"post('simulate_low')\">Simulate low</button>\n          <button class=\"btn secondary\" onclick=\"post('simulate_high')\">Simulate high</button>"
+    } else {
+        ""
+    };
+    base.replace("@@SIM@@", sim)
 }
 
 fn warning_html(ip: &str, files: &[String]) -> String {
@@ -308,6 +316,15 @@ fn handle_ipc(
         "restore_internet" => {
             let _ = responder::restore_internet();
         }
+        "open_dashboard" => {
+            let _ = proxy.send_event(UserEvent::ShowMain);
+        }
+        "quit" => {
+            let _ = proxy.send_event(UserEvent::Quit);
+        }
+        "hide_mini" => {
+            let _ = proxy.send_event(UserEvent::HideMini);
+        }
         "scan_now" => {
             let cfg = state.lock().unwrap().cfg.clone();
             let st = state.clone();
@@ -316,6 +333,7 @@ fn handle_ipc(
                 run_scan(&cfg, &st, &proxy2);
             });
         }
+        #[cfg(debug_assertions)]
         "simulate_low" => {
             let cfg = state.lock().unwrap().cfg.clone();
             let st = state.clone();
@@ -324,6 +342,7 @@ fn handle_ipc(
                 simulate_threat("low", &cfg, &st, &proxy2);
             });
         }
+        #[cfg(debug_assertions)]
         "simulate_high" => {
             let cfg = state.lock().unwrap().cfg.clone();
             let st = state.clone();
@@ -345,6 +364,7 @@ fn run_scan(cfg: &Config, state: &SharedState, proxy: &EventLoopProxy<UserEvent>
     let _ = proxy.send_event(UserEvent::UpdateUi);
 }
 
+#[cfg(debug_assertions)]
 fn simulate_threat(level: &str, cfg: &Config, state: &SharedState, proxy: &EventLoopProxy<UserEvent>) {
     let fake_ip = "203.0.113.66".to_string();
     let threat = Threat {
@@ -418,89 +438,184 @@ fn guard_loop(state: SharedState, proxy: EventLoopProxy<UserEvent>) {
     }
 }
 
+fn mini_html() -> String {
+    let debug_buttons = if cfg!(debug_assertions) {
+        r#"<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+          <button class="btn secondary" onclick="post('simulate_low')">Sim low</button>
+          <button class="btn secondary" onclick="post('simulate_high')">Sim high</button>
+        </div>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SIO</title>
+<style>
+  :root {{ --bg:#0f1115; --panel:#161a22; --border:#232838; --green:#4ade80; --green2:#22c55e; --red:#f87171; --text:#e6e9ef; --muted:#8b93a7; }}
+  *{{box-sizing:border-box;margin:0;padding:0;font-family:Segoe UI,system-ui,sans-serif;}}
+  body{{background:var(--bg);color:var(--text);height:100vh;overflow:hidden;padding:14px;}}
+  .brand{{font-weight:700;font-size:16px;color:var(--green);display:flex;align-items:center;gap:8px;margin-bottom:12px;}}
+  .dot{{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);}}
+  .card{{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;}}
+  .card h2{{font-size:12px;margin-bottom:8px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;}}
+  .toggle-row{{display:flex;align-items:center;justify-content:space-between;}}
+  .toggle{{width:52px;height:28px;border-radius:14px;background:#2a2f3d;position:relative;cursor:pointer;transition:.2s;}}
+  .toggle.on{{background:var(--green2);}}
+  .toggle .knob{{width:22px;height:22px;border-radius:50%;background:#fff;position:absolute;top:3px;left:3px;transition:.2s;}}
+  .toggle.on .knob{{left:27px;}}
+  .status{{font-size:12px;color:var(--muted);}}
+  .status.on{{color:var(--green);}}
+  .btn{{background:var(--green2);color:#0b0f14;border:none;padding:7px 12px;border-radius:7px;cursor:pointer;font-weight:600;font-size:12px;}}
+  .btn:hover{{filter:brightness(1.1);}}
+  .btn.secondary{{background:#2a2f3d;color:var(--text);}}
+  .btn.danger{{background:var(--red);color:#0b0f14;}}
+  .trap{{padding:6px 0;border-bottom:1px solid var(--border);font-size:11px;}}
+  .trap:last-child{{border-bottom:none;}}
+  .trap .ip{{color:var(--red);font-family:Consolas,monospace;}}
+  .empty{{color:var(--muted);font-size:12px;padding:8px 0;}}
+  .row{{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;}}
+</style>
+</head>
+<body>
+  <div class="brand"><span class="dot"></span> SIO</div>
+  <div class="card">
+    <h2>Protection</h2>
+    <div class="toggle-row">
+      <div>
+        <div style="font-weight:600;font-size:13px;margin-bottom:2px;">Security Guard</div>
+        <div class="status" id="guardStatus">Disabled</div>
+      </div>
+      <div class="toggle" id="guardToggle"><div class="knob"></div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Quick actions</h2>
+    <div class="row">
+      <button class="btn" onclick="post('scan_now')">Scan now</button>
+      <button class="btn secondary" onclick="post('restore_internet')">Restore internet</button>
+    </div>
+    {debug_buttons}
+  </div>
+  <div class="card">
+    <h2>Recent traps</h2>
+    <div id="recentTraps"></div>
+  </div>
+  <div class="row">
+    <button class="btn secondary" onclick="post('open_dashboard')">Open dashboard</button>
+    <button class="btn danger" onclick="post('quit')">Quit</button>
+  </div>
+<script>
+  const ipc = window.ipc;
+  function post(cmd, data){{ ipc.postMessage(JSON.stringify(Object.assign({{cmd}}, data||{{}}))); }}
+  function updateState(s){{
+    const on = s.guard_enabled;
+    document.getElementById('guardToggle').classList.toggle('on', on);
+    document.getElementById('guardStatus').textContent = on ? 'Enabled' : 'Disabled';
+    document.getElementById('guardStatus').className = 'status' + (on?' on':'');
+    const recent = (s.traps||[]).slice(-5).reverse();
+    document.getElementById('recentTraps').innerHTML = recent.length ? recent.map(t=>
+      `<div class="trap"><span class="ip">${{t.ip}}</span> <span class="level">${{t.level}}</span> - ${{t.reason}}</div>`
+    ).join('') : '<div class="empty">No traps yet.</div>';
+  }}
+  document.getElementById('guardToggle').addEventListener('click', ()=>post('toggle_guard'));
+  post('get_state');
+  setInterval(()=>post('get_state'), 2000);
+</script>
+</body>
+</html>"#,
+        debug_buttons = debug_buttons
+    )
+}
+
 fn main() {
     let state: SharedState = Arc::new(Mutex::new(AppState::new()));
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    // tray menu
-    let menu = muda::Menu::new();
-    let show_item = muda::MenuItem::new("Show SIO", true, None);
-    let toggle_item = muda::MenuItem::new("Toggle Guard", true, None);
-    let quit_item = muda::MenuItem::new("Quit", true, None);
-    let _ = menu.append(&show_item);
-    let _ = menu.append(&toggle_item);
-    let _ = menu.append(&muda::PredefinedMenuItem::separator());
-    let _ = menu.append(&quit_item);
-
-    let show_id = show_item.id().clone();
-    let toggle_id = toggle_item.id().clone();
-    let quit_id = quit_item.id().clone();
-
-    // Bridge menu events to the event loop via a channel.
-    let (tx, rx) = std::sync::mpsc::channel::<muda::MenuEvent>();
-    muda::MenuEvent::set_event_handler(Some(Arc::new(move |e| {
-        let _ = tx.send(e);
-    })));
-    let proxy_menu = proxy.clone();
-    let show_id2 = show_id.clone();
-    let toggle_id2 = toggle_id.clone();
-    let quit_id2 = quit_id.clone();
-    let state_menu = state.clone();
-    thread::spawn(move || {
-        while let Ok(e) = rx.recv() {
-            if e.id == show_id2 {
-                let _ = proxy_menu.send_event(UserEvent::ShowMain);
-            } else if e.id == toggle_id2 {
-                let mut st = state_menu.lock().unwrap();
-                st.guard_enabled = !st.guard_enabled;
-                st.status = if st.guard_enabled { "Guarding".into() } else { "Idle".into() };
-                drop(st);
-                let _ = proxy_menu.send_event(UserEvent::UpdateUi);
-            } else if e.id == quit_id2 {
-                let _ = proxy_menu.send_event(UserEvent::Quit);
-            }
-        }
-    });
-
-    // tray icon
+    // tray icon (no selector menu; click opens mini UI)
     let tray = tray_icon::TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
         .with_tooltip("SIO - Switch It Off")
         .with_icon(make_icon())
+        .with_menu_on_left_click(false)
+        .with_menu_on_right_click(false)
         .build()
         .unwrap();
 
-    // main window
+    // Forward tray click events to the event loop.
+    let proxy_tray = proxy.clone();
+    thread::spawn(move || {
+        loop {
+            if let Ok(ev) = tray_icon::TrayIconEvent::receiver().try_recv() {
+                use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                    let _ = proxy_tray.send_event(UserEvent::ShowMini);
+                }
+            }
+            thread::sleep(Duration::from_millis(120));
+        }
+    });
+
+    // main window (hidden until requested)
     let main_window = WindowBuilder::new()
         .with_title("SIO - Switch It Off")
         .with_inner_size(tao::dpi::LogicalSize::new(960.0, 640.0))
         .build(&event_loop)
         .unwrap();
     let main_window_id = main_window.id();
+    main_window.set_visible(false);
+
+    // mini tray window (hidden until tray click)
+    let mini_window = WindowBuilder::new()
+        .with_title("SIO")
+        .with_inner_size(tao::dpi::LogicalSize::new(360.0, 480.0))
+        .with_resizable(false)
+        .build(&event_loop)
+        .unwrap();
+    let mini_window_id = mini_window.id();
+    mini_window.set_visible(false);
 
     // store main webview in a slot for IPC/evaluate access
     let main_webview_slot: Arc<Mutex<Option<wry::WebView>>> = Arc::new(Mutex::new(None));
+    let mini_webview_slot: Arc<Mutex<Option<wry::WebView>>> = Arc::new(Mutex::new(None));
 
+    // main webview
     let main_window_ref = &main_window;
     let state_for_ipc = state.clone();
     let proxy_for_ipc = proxy.clone();
     let slot_for_ipc = main_webview_slot.clone();
-
     let handler = move |req: wry::http::Request<String>| {
         let body = req.into_body();
-        // evaluate on main webview
         if let Some(wv) = slot_for_ipc.lock().unwrap().as_ref() {
             handle_ipc(&body, &state_for_ipc, &proxy_for_ipc, wv);
         }
     };
-
     let main_webview = WebViewBuilder::new()
         .with_html(main_html())
         .with_ipc_handler(handler)
         .build(main_window_ref)
         .unwrap();
     *main_webview_slot.lock().unwrap() = Some(main_webview);
+
+    // mini webview
+    let mini_window_ref = &mini_window;
+    let state_for_mini = state.clone();
+    let proxy_for_mini = proxy.clone();
+    let slot_for_mini = mini_webview_slot.clone();
+    let mini_handler = move |req: wry::http::Request<String>| {
+        let body = req.into_body();
+        if let Some(wv) = slot_for_mini.lock().unwrap().as_ref() {
+            handle_ipc(&body, &state_for_mini, &proxy_for_mini, wv);
+        }
+    };
+    let mini_webview = WebViewBuilder::new()
+        .with_html(mini_html())
+        .with_ipc_handler(mini_handler)
+        .build(mini_window_ref)
+        .unwrap();
+    *mini_webview_slot.lock().unwrap() = Some(mini_webview);
 
     // spawn guard thread
     let state_guard = state.clone();
@@ -521,6 +636,8 @@ fn main() {
             } => {
                 if window_id == main_window_id {
                     main_window.set_visible(false);
+                } else if window_id == mini_window_id {
+                    mini_window.set_visible(false);
                 } else {
                     *warning_window_slot.lock().unwrap() = None;
                 }
@@ -531,6 +648,20 @@ fn main() {
             }
             Event::UserEvent(UserEvent::HideMain) => {
                 main_window.set_visible(false);
+            }
+            Event::UserEvent(UserEvent::ShowMini) => {
+                // position near bottom-right
+                if let Some(mon) = mini_window.current_monitor() {
+                    let size = mon.size();
+                    let x = size.width as i32 - 380;
+                    let y = size.height as i32 - 520;
+                    mini_window.set_outer_position(tao::dpi::PhysicalPosition::new(x.max(0), y.max(0)));
+                }
+                mini_window.set_visible(true);
+                let _ = mini_window.set_focus();
+            }
+            Event::UserEvent(UserEvent::HideMini) => {
+                mini_window.set_visible(false);
             }
             Event::UserEvent(UserEvent::CloseWindow(_id)) => {
                 if let Some((w, _)) = warning_window_slot.lock().unwrap().as_ref() {
@@ -546,6 +677,9 @@ fn main() {
                 let json = state_json(&st);
                 drop(st);
                 if let Some(wv) = main_webview_slot.lock().unwrap().as_ref() {
+                    let _ = wv.evaluate_script(&format!("window.updateState({})", json));
+                }
+                if let Some(wv) = mini_webview_slot.lock().unwrap().as_ref() {
                     let _ = wv.evaluate_script(&format!("window.updateState({})", json));
                 }
             }

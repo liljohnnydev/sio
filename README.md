@@ -46,11 +46,10 @@ Run the app (GUI + system tray):
 cargo run --release
 ```
 
-The tray icon (bottom-right, in the overflow/arrow-up area) opens the dashboard.
-Use the main toggle to enable/disable the guard. The "Traps" tab lists blocked
-connections; "Settings" shows protected paths and allow-listed IPs. The
-dashboard buttons let you scan now, restore internet, and simulate low/high
-threats.
+Left-clicking the tray icon opens a small mini panel with status, the guard
+toggle, quick actions, and recent traps. The mini panel has an "Open dashboard"
+button for the full view. The app runs in the background with no console window
+in release builds. Simulation buttons are available only in debug builds.
 
 Run as administrator/root for firewall actions to take effect.
 
