@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -50,6 +50,49 @@ pub fn recent_changes(roots: &[PathBuf], window: Duration) -> Vec<FileEvent> {
     events.sort_by_key(|e| std::cmp::Reverse(e.when));
     events.truncate(200);
     events
+}
+
+fn dedupe_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = roots.to_vec();
+    roots.sort_by_key(|p| p.components().count());
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for r in roots {
+        if kept.iter().any(|k| r.starts_with(k)) {
+            continue;
+        }
+        kept.push(r);
+    }
+    kept
+}
+
+pub fn snapshot(roots: &[PathBuf]) -> HashMap<PathBuf, SystemTime> {
+    let mut snap = HashMap::new();
+    for root in dedupe_roots(roots) {
+        walk(&root, 4, &mut |p| {
+            if let Ok(meta) = fs::metadata(p) {
+                if let Ok(mtime) = meta.modified() {
+                    snap.insert(p.to_path_buf(), mtime);
+                }
+            }
+        });
+    }
+    snap
+}
+
+pub fn changed_since(snap: &HashMap<PathBuf, SystemTime>, roots: &[PathBuf]) -> Vec<PathBuf> {
+    let current = snapshot(roots);
+    let mut changed = Vec::new();
+    for (p, mtime) in &current {
+        if snap.get(p).map_or(true, |old| old != mtime) {
+            changed.push(p.clone());
+        }
+    }
+    for p in snap.keys() {
+        if !current.contains_key(p) {
+            changed.push(p.clone());
+        }
+    }
+    changed
 }
 
 fn walk(dir: &Path, depth: u32, cb: &mut dyn FnMut(&Path)) {

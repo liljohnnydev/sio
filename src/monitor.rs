@@ -1,5 +1,15 @@
 use std::process::Command;
 
+fn command(program: &str) -> Command {
+    let mut cmd = Command::new(program);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct Connection {
@@ -14,7 +24,7 @@ pub fn list_connections() -> Vec<Connection> {
     let mut out = Vec::new();
     #[cfg(target_os = "windows")]
     {
-        if let Ok(o) = Command::new("netstat").args(["-ano"]).output() {
+        if let Ok(o) = command("netstat").args(["-ano"]).output() {
             let text = String::from_utf8_lossy(&o.stdout);
             for line in text.lines() {
                 let parts: Vec<&str> = line.split_whitespace().collect();
@@ -36,7 +46,7 @@ pub fn list_connections() -> Vec<Connection> {
     #[cfg(not(target_os = "windows"))]
     {
         // Try ss first, then netstat.
-        let res = Command::new("ss").args(["-tnp"]).output();
+        let res = command("ss").args(["-tnp"]).output();
         if let Ok(o) = res {
             let text = String::from_utf8_lossy(&o.stdout);
             for line in text.lines().skip(1) {
@@ -51,7 +61,7 @@ pub fn list_connections() -> Vec<Connection> {
                     });
                 }
             }
-        } else if let Ok(o) = Command::new("netstat").args(["-tnp"]).output() {
+        } else if let Ok(o) = command("netstat").args(["-tnp"]).output() {
             let text = String::from_utf8_lossy(&o.stdout);
             for line in text.lines() {
                 let parts: Vec<&str> = line.split_whitespace().collect();
@@ -70,19 +80,25 @@ pub fn list_connections() -> Vec<Connection> {
     out
 }
 
-pub fn remote_ip(conn: &Connection) -> String {
-    // remote is like "1.2.3.4:443" or "[::1]:80"
-    let r = conn.remote.trim();
+fn host_of(addr: &str) -> String {
+    let r = addr.trim();
     if r.starts_with('[') {
         if let Some(end) = r.find(']') {
             return r[1..end].to_string();
         }
     }
-    // split last colon
     if let Some(idx) = r.rfind(':') {
         return r[..idx].to_string();
     }
     r.to_string()
+}
+
+pub fn remote_ip(conn: &Connection) -> String {
+    host_of(&conn.remote)
+}
+
+pub fn local_ip(conn: &Connection) -> String {
+    host_of(&conn.local)
 }
 
 pub fn is_external(ip: &str) -> bool {
