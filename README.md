@@ -1,0 +1,71 @@
+# SIO - Switch It Off
+
+SIO is a small, lightweight security guard written in Rust. It watches network
+connections for unknown or suspicious access to your personal data and reacts in
+tiers: it disconnects a single risky connection, or, for a serious threat, it
+cuts the internet, blocks the attacker's IP, and shows a full-screen warning
+listing the files that were touched, copied, seen, or modified.
+
+## How it works
+
+1. **Monitor** - polls active TCP/UDP connections (`netstat`).
+2. **Detect** - groups connections by remote IP. Any external IP not on the
+   allow-list is treated as suspicious. Connections to sensitive ports (SMB,
+   RDP, SSH, SQL, ...) or many connections from one IP raise the score.
+3. **Respond**
+   - **Low** (single unknown connection): block that remote IP - "pulls the plug"
+     on the connection.
+   - **High** (multiple / sensitive-port connections): cut all outbound internet,
+     block the attacker's IP, then show the warning screen.
+4. **Warn** - full-screen red alert listing recently changed files under your
+   protected folders, grouped as *modified* and *touched/seen/copied (potential)*.
+5. **Audit** - scans protected folders for files changed within the recent window.
+
+## Requirements
+
+- Rust toolchain (1.80+).
+- Administrator / root privileges for firewall rules and internet cut.
+- Windows (uses `netsh advfirewall`). Linux/macOS use `iptables` (best-effort).
+
+## Build
+
+```sh
+cargo build --release
+```
+
+The binary is at `target/release/sio` (or `sio.exe` on Windows).
+
+## Usage
+
+```sh
+sio status                 # show protected paths and config
+sio scan                   # one-shot scan and respond
+sio run                    # run the guard daemon (polls every 3s)
+sio simulate low           # simulate a low-level threat
+sio simulate high          # simulate a high-level threat
+sio restore                # restore internet (remove the cut rule)
+```
+
+Run as administrator/root for firewall actions to take effect.
+
+## Protected paths
+
+By default SIO protects `Documents`, `Desktop`, `Pictures`, `.ssh` in your home
+folder, plus the current working directory. Edit `src/config.rs` to change them.
+
+## Important notes
+
+- SIO is aggressive by design: unknown external connections are treated as
+  threats. On a normal machine with many outbound connections, `sio scan` may
+  block a lot of IPs. Start with `sio simulate low|high` to see the behavior.
+- Cutting the internet uses a firewall rule named `SIO-CUT-INTERNET`. Remove it
+  with `sio restore` or manually via your firewall.
+- Per-IP block rules are named `SIO-BLOCK-*`. Remove them with your firewall
+  tools if needed.
+- File "seen/copied" cannot be verified from metadata alone; SIO reports files
+  that changed recently as *modified* and flags the protected folder contents as
+  potentially accessed.
+
+## License
+
+MIT
